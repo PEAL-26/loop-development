@@ -1,3 +1,22 @@
+# [1.3.0](https://github.com/PEAL-26/loop-development/compare/v1.2.0...v1.3.0) (2026-12-07)
+
+
+### Features
+
+* autonomia total após a aprovação do plano com `auto_continue` opt-in ([487b374](https://github.com/PEAL-26/loop-development/commit/487b374))
+* `state-manager` determinístico com ações explícitas, `stop`, `next_task` e permissões mínimas ([487b374](https://github.com/PEAL-26/loop-development/commit/487b374))
+* plugin `auto-continue` com cooldown, guarda de progresso e retoma na mesma sessão ([487b374](https://github.com/PEAL-26/loop-development/commit/487b374))
+* comando `set-auto-continue` e estado `auto_continue`/`max_fix_attempts` ([487b374](https://github.com/PEAL-26/loop-development/commit/487b374))
+* rotação de summaries movida do `state-manager` para o `compacter` ([487b374](https://github.com/PEAL-26/loop-development/commit/487b374))
+* `update --keep-models` preserva as linhas `model:` e `# tier:` locais ([487b374](https://github.com/PEAL-26/loop-development/commit/487b374))
+
+# [1.2.0](https://github.com/PEAL-26/loop-development/compare/v1.1.0...v1.2.0) (2026-11-18)
+
+
+### Features
+
+* final-reviewer verifica comentários contra project-rules ([413da2d](https://github.com/PEAL-26/loop-development/commit/413da2d85444133271dc6035b86da9bbf523ad39))
+
 # [1.1.0](https://github.com/PEAL-26/loop-development/compare/v1.0.0...v1.1.0) (2026-10-14)
 
 
