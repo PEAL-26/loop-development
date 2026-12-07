@@ -76,6 +76,7 @@ async function writeScaffoldPlan(dir, date, log) {
   const planState = {
     phase: "intake",
     mode: "complete",
+    auto_continue: false,
     grill_status: null,
     pending_question: null,
     pending_research: null,
@@ -84,6 +85,7 @@ async function writeScaffoldPlan(dir, date, log) {
     tasks_pending: [],
     tasks_approved_at: null,
     tasks_approval_source: null,
+    stop: null,
     last_updated: date.toISOString()
   };
   await writeFile(join(dir, "state.json"), JSON.stringify(planState, null, 2) + "\n", "utf8");
@@ -128,6 +130,8 @@ async function ensureProjectState(targetDir, legacyState, planIdValue, date) {
     ],
     min_coverage: legacyState?.min_coverage ?? 80,
     default_mode: isValidMode(legacyState?.default_mode) ? legacyState.default_mode : "complete",
+    auto_continue: legacyState?.auto_continue === true,
+    max_fix_attempts: Number.isInteger(legacyState?.max_fix_attempts) ? legacyState.max_fix_attempts : 3,
     created_at: legacyState?.created_at ?? date.toISOString(),
     last_updated: date.toISOString()
   };
@@ -177,7 +181,9 @@ export async function migrateProject({ targetDir = process.cwd(), dryRun = false
   }
 
   const planState = {
-    phase: legacyState?.phase ?? "intake",
+    phase: legacyState?.phase === "final-review" ? "review" : legacyState?.phase ?? "intake",
+    mode: isValidMode(legacyState?.mode) ? legacyState.mode : "complete",
+    auto_continue: legacyState?.auto_continue === true,
     grill_status: null,
     pending_question: null,
     pending_research: null,
@@ -186,6 +192,7 @@ export async function migrateProject({ targetDir = process.cwd(), dryRun = false
     tasks_pending: legacyState?.tickets_pending ?? legacyState?.tasks_pending ?? [],
     tasks_approved_at: null,
     tasks_approval_source: null,
+    stop: null,
     last_updated: date.toISOString()
   };
   await writeFile(join(planDir, "state.json"), JSON.stringify(planState, null, 2) + "\n", "utf8");

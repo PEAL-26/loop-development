@@ -16,21 +16,24 @@ import { addAllowedFolder, removeAllowedFolder, listAllowedFolders, clearAllowed
 import { link, unlink } from "../src/link.js";
 import { checkSecrets, purgeSecrets } from "../src/secrets.js";
 import { setMode, isValidMode } from "../src/set-mode.js";
+import { setAutoContinue, isValidAutoContinue } from "../src/set-auto-continue.js";
 import { ensureSkills, updateSkills, skillsStatus, listSkills, removeSkills, printSkillPath } from "../src/skills.js";
 import { linkRules, unlinkRules, rulesStatus, checkPresetModules } from "../src/rules.js";
 
 const USAGE = `loop-development — agente orquestrador global para o OpenCode
 
 Uso:
-  npx loop-development init [--project] [--config-dir <dir>] [--yes] [--force] [--dry-run]
+  npx loop-development init [--project] [--config-dir <dir>] [--yes] [--force] [--keep-models] [--dry-run]
       Instala os agentes e comandos do Loop Development no OpenCode (global).
       Com --project, prepara o projeto atual (.loop-development/ + AGENTS.md).
       Com --project, podes escolher presets de stack:
         npx loop-development init --project --backend nestjs-prisma --frontend expo --pm pnpm
       Sem flags de preset, abre um wizard interativo (ou usa o template em branco com --yes).
 
-  npx loop-development update [--force] [--config-dir <dir>] [--dry-run]
+  npx loop-development update [--force] [--keep-models] [--config-dir <dir>] [--dry-run]
       Re-sincroniza a partir do pacote (idempotente).
+      Com --keep-models, atualiza os agentes .md editados localmente mas preserva
+      as linhas model: e # tier: de cada um (faz backup do que substitui).
       Não vai à rede: garante apenas que a skill project-rules existe, se não
       usaste --no-skills. Para a versão mais recente do repo da skill, usa
       'skills update'.
@@ -77,6 +80,11 @@ Uso:
       Define o modo de execução default do projeto (default_mode no
       .loop-development/state.json). Afeta apenas planos novos; o plano ativo
       mantém o modo com que foi criado.
+
+  npx loop-development set-auto-continue <on|off> [--active] [--dry-run]
+      Ativa/desativa o auto-continue do projeto (auto_continue no
+      .loop-development/state.json). Sem --active, afeta apenas planos novos;
+      com --active, grava também no state do plano ativo.
 
   npx loop-development migrate [<dir>]
       Converte um projeto no formato antigo (.loop-development/ flat) para a
@@ -132,6 +140,7 @@ Opções:
   --config-dir <dir>   Diretório de config do OpenCode (default: ~/.config/opencode)
   --yes, -y            Não pedir confirmação
   --force, -f          Sobrescrever arquivos existentes
+  --keep-models        Atualizar agentes preservando model: e # tier: locais
   --dry-run            Mostrar o que seria feito sem alterar nada
   --backend <id>       Preset de backend (ex.: nestjs-prisma)
   --frontend <id>      Preset de frontend (ex.: expo)
@@ -143,7 +152,7 @@ Opções:
   --help, -h           Mostra esta ajuda
   --version, -v        Mostra a versão`;
 function parseFlags(args) {
-  const flags = { yes: false, force: false, dryRun: false, configDir: null, project: false, help: false, version: false, backend: null, frontend: null, pm: null, listPresets: false, token: null, pairingKey: null, reset: false, noLink: false, noSkills: false, skillsRepo: null, skillsRef: null, modelAll: null, modelDefaults: false, modelTiers: {}, history: false, tool: null, fix: false, dir: null };
+  const flags = { yes: false, force: false, dryRun: false, configDir: null, project: false, help: false, version: false, backend: null, frontend: null, pm: null, listPresets: false, token: null, pairingKey: null, reset: false, noLink: false, noSkills: false, skillsRepo: null, skillsRef: null, modelAll: null, modelDefaults: false, modelTiers: {}, history: false, tool: null, fix: false, dir: null, active: false, keepModels: false };
   const rest = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -158,6 +167,12 @@ function parseFlags(args) {
         break;
       case "--dry-run":
         flags.dryRun = true;
+        break;
+      case "--active":
+        flags.active = true;
+        break;
+      case "--keep-models":
+        flags.keepModels = true;
         break;
       case "--project":
         flags.project = true;
@@ -382,13 +397,13 @@ async function runInit(flags, rest) {
     console.log("Cancelado.");
     return 1;
   }
-  await installGlobal({ configDir: flags.configDir, force: flags.force, dryRun: flags.dryRun, log: console.log });
+  await installGlobal({ configDir: flags.configDir, force: flags.force, dryRun: flags.dryRun, keepModels: flags.keepModels, log: console.log });
   await ensureSkillsStep(flags);
   return 0;
 }
 
 async function runUpdate(flags) {
-  await installGlobal({ configDir: flags.configDir, force: flags.force, dryRun: flags.dryRun, log: console.log });
+  await installGlobal({ configDir: flags.configDir, force: flags.force, dryRun: flags.dryRun, keepModels: flags.keepModels, log: console.log });
   // Só `ensure`: `update` continua a funcionar sem rede. Para a ref mais recente
   // da skill, o gesto é 'loop-development skills update'.
   await ensureSkillsStep(flags);
@@ -625,8 +640,26 @@ async function runSetMode(rest, flags) {
   try {
     const mode = rest[1];
     if (!mode) throw new Error("uso: loop-development set-mode <simple|complete>");
-    if (!isValidMode(mode)) throw new Error(`modo inválido "${mode}" — usa "simple" ou "complete"`);
+    if (!isValidMode(mode)) throw new Error(`modo inválido "${mode}" - usa "simple" ou "complete"`);
     await setMode(mode, { projectDir: process.cwd(), dryRun: flags.dryRun, log: console.log });
+    return 0;
+  } catch (err) {
+    console.error(`erro: ${err.message}`);
+    return 1;
+  }
+}
+
+async function runSetAutoContinue(rest, flags) {
+  try {
+    const value = rest[1];
+    if (!value) throw new Error("uso: loop-development set-auto-continue <on|off>");
+    if (!isValidAutoContinue(value)) throw new Error(`valor inválido "${value}" - usa "on" ou "off"`);
+    await setAutoContinue(value, {
+      projectDir: process.cwd(),
+      active: flags.active,
+      dryRun: flags.dryRun,
+      log: console.log,
+    });
     return 0;
   } catch (err) {
     console.error(`erro: ${err.message}`);
@@ -772,6 +805,8 @@ async function main() {
         return await runSetModel(rest, flags);
       case "set-mode":
         return await runSetMode(rest, flags);
+      case "set-auto-continue":
+        return await runSetAutoContinue(rest, flags);
       case "models":
         return await runModels(flags);
       case "migrate":

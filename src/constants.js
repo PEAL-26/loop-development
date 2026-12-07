@@ -57,3 +57,8 @@ export function projectGrantRules(action) {
 // Agentes que escrevem ficheiros do projeto (código, testes, docs) e recebem
 // edit em allow no opencode.json do projeto; os restantes só read/glob.
 export const PROJECT_EDIT_AGENTS = ["implementer", "test-writer", "refactorer", "documentation-writer"];
+
+// Agentes que não recebem os grants broad de read/glob no projeto. O
+// state-manager só precisa de ler .loop-development/**; os grants internos do
+// próprio .md (e o extendLoopDevPatterns) cobrem esse escopo.
+export const PROJECT_READ_GRANT_EXCLUDE = ["state-manager"];

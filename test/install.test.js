@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { installGlobal, installProject } from "../src/install.js";
+import { installGlobal, installProject, mergeAgentModel } from "../src/install.js";
 import { uninstall } from "../src/uninstall.js";
 import { setModel } from "../src/set-model.js";
 import { loadManifest, MANIFEST_FILE } from "../src/manifest.js";
@@ -67,6 +67,9 @@ test("installGlobal copia assets, mescla config e grava manifesto", async () => 
   assert.ok(existsSync(join(dir, "plugins", "core", "telegram-core.js")));
   assert.ok(existsSync(join(dir, "plugins", "session-title.ts")));
   assert.ok(existsSync(join(dir, "plugins", "core", "session-title-core.js")));
+  assert.ok(existsSync(join(dir, "plugins", "auto-continue.ts")));
+  assert.ok(existsSync(join(dir, "plugins", "core", "auto-continue-core.js")));
+  assert.ok(existsSync(join(dir, "plugins", "core", "jsonc.js")));
 
   const configFile = findConfigFile(dir);
   assert.ok(existsSync(configFile));
@@ -133,6 +136,70 @@ test("installGlobal --force sobrescreve arquivos existentes", async () => {
   writeFileSync(join(dir, "agents", "intake.md"), "conteúdo antigo", "utf8");
   await installGlobal({ configDir: dir, force: true });
   assert.match(readFileSync(join(dir, "agents", "intake.md"), "utf8"), /Intake/);
+});
+
+test("mergeAgentModel preserva model e tier e substitui o corpo", () => {
+  const shipped = "---\nmodel: opencode/default\n# tier: mechanical\n---\n# Novo\ncorpo novo\n";
+  const installed = "---\nmodel: nvidia/custom\n# tier: mechanical\n---\n# Antigo\ncorpo antigo\n";
+
+  const merged = mergeAgentModel(shipped, installed);
+  assert.match(merged, /model: nvidia\/custom/);
+  assert.match(merged, /# tier: mechanical/);
+  assert.match(merged, /corpo novo/);
+  assert.doesNotMatch(merged, /corpo antigo/);
+  assert.equal(mergeAgentModel(shipped, "sem model"), null);
+});
+
+test("installGlobal --keep-models atualiza o corpo e preserva o modelo local", async () => {
+  const dir = tempDir();
+  await installGlobal({ configDir: dir });
+
+  const agentFile = join(dir, "agents", "state-manager.md");
+  writeFileSync(
+    agentFile,
+    "---\ndescription: antigo\nmode: subagent\nmodel: nvidia/custom\n# tier: mechanical\n---\n\n# State Manager\nCONTEUDO ANTIGO\n",
+    "utf8",
+  );
+
+  const result = await installGlobal({ configDir: dir, keepModels: true });
+  const content = readFileSync(agentFile, "utf8");
+
+  assert.equal(result.modelsPreserved, 1);
+  assert.match(content, /model: nvidia\/custom/);
+  assert.match(content, /# tier: mechanical/);
+  assert.match(content, /Executor determinístico/);
+  assert.doesNotMatch(content, /CONTEUDO ANTIGO/);
+  assert.ok(existsSync(`${agentFile}.bak-loop-development`), "faz backup antes de substituir");
+
+  const second = await installGlobal({ configDir: dir, keepModels: true });
+  assert.equal(second.modelsPreserved, 0, "não reescreve um agente que já está atualizado");
+  assert.equal(readFileSync(agentFile, "utf8"), content);
+});
+
+test("installGlobal sem --keep-models mantém o agente editado intacto", async () => {
+  const dir = tempDir();
+  await installGlobal({ configDir: dir });
+
+  const agentFile = join(dir, "agents", "state-manager.md");
+  const edited = "---\nmodel: nvidia/custom\n---\nCONTEUDO ANTIGO\n";
+  writeFileSync(agentFile, edited, "utf8");
+
+  const result = await installGlobal({ configDir: dir });
+  assert.ok(result.modified.includes(join("agents", "state-manager.md")));
+  assert.equal(readFileSync(agentFile, "utf8"), edited);
+});
+
+test("installGlobal --keep-models --dry-run não escreve", async () => {
+  const dir = tempDir();
+  await installGlobal({ configDir: dir });
+
+  const agentFile = join(dir, "agents", "state-manager.md");
+  const edited = "---\nmodel: nvidia/custom\n---\nCONTEUDO ANTIGO\n";
+  writeFileSync(agentFile, edited, "utf8");
+
+  const result = await installGlobal({ configDir: dir, keepModels: true, dryRun: true });
+  assert.equal(result.modelsPreserved, 1);
+  assert.equal(readFileSync(agentFile, "utf8"), edited);
 });
 
 test("installGlobal --dry-run não escreve nada", async () => {
@@ -352,7 +419,7 @@ test("installProject grava grants de acesso no opencode.json do projeto", async 
   assert.ok(result.projectConfig.added >= 42, "todos os agentes com read+glob");
 
   const config = parseConfig(readFileSync(join(dir, "opencode.json"), "utf8"));
-  for (const name of ["loop-development", "intake", "implementer", "state-manager", "git-manager"]) {
+  for (const name of ["loop-development", "intake", "implementer", "git-manager"]) {
     assert.equal(effectOf(config, "read", "*", name), "allow", `${name}: read broad allow`);
     assert.equal(effectOf(config, "read", "*.env", name), "ask", `${name}: .env protegido`);
     assert.equal(effectOf(config, "read", "*.env.*", name), "ask", `${name}: .env.* protegido`);
@@ -362,6 +429,8 @@ test("installProject grava grants de acesso no opencode.json do projeto", async 
     const read = rulesOf(config, name).filter((r) => r.action === "read");
     assert.equal(read[0].resource, "*", `${name}: broad antes das excepções`);
   }
+  assert.equal(hasRule(config, "read", "*", "state-manager"), false, "state-manager sem read broad");
+  assert.equal(hasRule(config, "glob", "*", "state-manager"), false, "state-manager sem glob broad");
   for (const name of ["implementer", "test-writer", "refactorer", "documentation-writer"]) {
     assert.equal(effectOf(config, "edit", "*", name), "allow", `${name}: edit allow`);
     assert.equal(effectOf(config, "edit", "*.env", name), "ask", `${name}: edit .env protegido`);

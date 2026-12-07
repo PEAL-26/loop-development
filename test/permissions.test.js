@@ -51,3 +51,19 @@ test("os agentes do pacote não declaram shell próprio nos frontmatter", async 
     assert.ok(!/^  bash:/.test(raw), `${file} não deve ter regra bash no frontmatter (o default global cobre)`);
   }
 });
+
+test("state-manager tem privilégio mínimo no frontmatter", async () => {
+  const raw = await readFile(join(PKG_ROOT, "opencode", "agents", "state-manager.md"), "utf8");
+  const content = raw.replace(/\r\n/g, "\n");
+
+  assert.match(content, /- action: edit\n    resource: "\*"\n    effect: deny/);
+  assert.match(content, /- action: read\n    resource: "\*"\n    effect: deny/);
+  assert.match(content, /- action: glob\n    resource: "\*"\n    effect: deny/);
+  assert.match(content, /- action: question\n    resource: "\*"\n    effect: deny/);
+  assert.match(content, /- action: shell\n    resource: "\*"\n    effect: deny/);
+  assert.match(content, /- action: subagent\n    resource: "\*"\n    effect: deny/);
+  assert.match(content, /- action: skill\n    resource: "\*"\n    effect: deny/);
+  assert.match(content, /- action: edit\n    resource: "\.loop-development\/\*\*"\n    effect: allow/);
+  assert.match(content, /- action: read\n    resource: "\.loop-development\/\*\*"\n    effect: allow/);
+  assert.match(content, /- action: glob\n    resource: "\.loop-development\/\*\*"\n    effect: allow/);
+});

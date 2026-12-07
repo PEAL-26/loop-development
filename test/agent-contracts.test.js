@@ -88,12 +88,27 @@ test("context-loader lê o resumo mais recente como contexto de retoma", async (
   assert.match(content, /não são fonte de verdade|não é fonte de verdade/);
 });
 
-test("state-manager regista implementation-log enxuto e faz rotação de summaries", async () => {
+test("state-manager é executor determinístico e nunca pede confirmação", async () => {
   const content = await readAgent("state-manager");
 
-  assert.match(content, /Rotação de summaries|rotação/);
-  assert.match(content, /metrics\/<task-id>\.json/);
+  assert.match(content, /Nunca uses a tool `question`/);
+  assert.match(content, /Nunca peças confirmação|nunca perguntas/i);
+  assert.match(content, /approve-tasks/);
+  assert.match(content, /complete-task/);
+  assert.match(content, /set-stop/);
+  assert.match(content, /next_task/);
+  assert.match(content, /Nunca toques em `plans\/<id>\/summaries\/`|nunca o alteres nem apagues/i);
+  assert.match(content, /metrics\/<task-id>\.json|metrics\/<task>\.json/);
   assert.match(content, /não re-descrevas|sem repetir decisões|nunca repete decisões/i);
+});
+
+test("compacter faz a rotação dos summaries de tarefas concluídas", async () => {
+  const content = await readAgent("compacter");
+
+  assert.match(content, /rotate_summary/);
+  assert.match(content, /Rotação de summaries/);
+  assert.match(content, /manual-testing\.md/);
+  assert.match(content, /Não apagues o resumo que acabaste de escrever/);
 });
 
 test("documentation-writer não duplica decisões no changelog nem nos ADRs", async () => {
@@ -166,6 +181,37 @@ test("final-reviewer não re-executa build nem suite completa (M005)", async () 
   const content = await readAgent("final-reviewer");
   assert.match(content, /verificação final do plano/);
   assert.match(content, /não re-executas/);
+});
+
+test("orquestrador define contrato de autonomia e continuidade após o state-manager", async () => {
+  const content = await readAgent("loop-development");
+
+  assert.match(content, /Contrato de autonomia/);
+  assert.match(content, /AÇÃO: set-stop/);
+  assert.match(content, /AÇÃO: complete-task/);
+  assert.match(content, /AÇÃO: conclude-plan/);
+  assert.match(content, /RETOMA AUTOMÁTICA/);
+  assert.match(content, /Não termines o turno com uma pergunta/);
+  assert.match(content, /max_fix_attempts/);
+  assert.match(content, /AÇÃO: set-phase/);
+});
+
+test("comandos não exigem aprovação da lista de tarefas", async () => {
+  const normal = await readFile(join(PKG_ROOT, "opencode", "commands", "loop-development.md"), "utf8");
+  const simple = await readFile(join(PKG_ROOT, "opencode", "commands", "loop-development-simples.md"), "utf8");
+  assert.doesNotMatch(normal, /aprovação explícita do plano e da lista de tarefas/);
+  assert.doesNotMatch(simple, /aprovação explícita do plano e da lista de tarefas/);
+  assert.match(normal, /lista de tarefas é aprovada automaticamente com o plano/);
+  assert.match(simple, /lista de tarefas é aprovada automaticamente com o plano/);
+});
+
+test("intake grava auto_continue e stop no plano e backfill no projeto", async () => {
+  const content = await readAgent("intake");
+  assert.match(content, /"auto_continue": false/);
+  assert.match(content, /"max_fix_attempts": 3/);
+  assert.match(content, /`auto_continue` \(ver abaixo\)/);
+  assert.match(content, /`stop: null`/);
+  assert.match(content, /Retrocompatibilidade do estado de projeto/);
 });
 
 test("test-writer cria/atualiza o guia de teste manual (M007)", async () => {
@@ -250,7 +296,7 @@ test("intake grava o modo do plano à criação e default_mode no esqueleto do p
 
 test("state-manager trata o modo como imutável e omite métricas no simple", async () => {
   const content = await readAgent("state-manager");
-  assert.match(content, /`mode` — o modo de execução do plano/);
+  assert.match(content, /Mantém o `mode` imutável/);
   assert.match(content, /imutável/i);
   assert.match(content, /No modo `simple`, omite este passo/);
 });

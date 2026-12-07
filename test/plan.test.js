@@ -39,12 +39,15 @@ test("scaffoldPlan cria o esqueleto do plano", async () => {
 
   const state = JSON.parse(readFileSync(join(planDir, "state.json"), "utf8"));
   assert.equal(state.phase, "intake");
+  assert.equal(state.mode, "complete");
+  assert.equal(state.auto_continue, false);
   assert.deepEqual(state.tasks_done, []);
   assert.deepEqual(state.tasks_pending, []);
   assert.equal(state.current_task, null);
   assert.equal(state.grill_status, null);
   assert.equal(state.tasks_approved_at, null);
   assert.equal(state.tasks_approval_source, null);
+  assert.equal(state.stop, null);
 });
 
 test("detectLegacyLayout deteta formato antigo", () => {
@@ -86,6 +89,9 @@ test("migrateProject converte flat para planos", async () => {
 
   const planState = JSON.parse(readFileSync(join(planDir, "state.json"), "utf8"));
   assert.equal(planState.phase, "execute");
+  assert.equal(planState.mode, "complete");
+  assert.equal(planState.auto_continue, false);
+  assert.equal(planState.stop, null);
   assert.equal(planState.current_task, "001-x");
   assert.deepEqual(planState.tasks_done, ["001-x"]);
   assert.deepEqual(planState.tasks_pending, ["002-y"]);
@@ -95,6 +101,8 @@ test("migrateProject converte flat para planos", async () => {
   assert.equal(projectState.active_plan, res.id);
   assert.equal(projectState.plans.length, 1);
   assert.equal(projectState.min_coverage, 70);
+  assert.equal(projectState.auto_continue, false);
+  assert.equal(projectState.max_fix_attempts, 3);
   assert.ok(existsSync(join(root, "architecture.md")), "nível de projeto preservado");
 });
 

@@ -52,6 +52,8 @@ export async function getStatus({ configDir, projectDir = process.cwd() } = {}) 
         plans: Array.isArray(state.plans) ? state.plans : [],
         minCoverage: state.min_coverage ?? null,
         defaultMode: state.default_mode === "simple" ? "simple" : "complete",
+        autoContinue: state.auto_continue === true,
+        maxFixAttempts: Number.isInteger(state.max_fix_attempts) ? state.max_fix_attempts : 3,
         version: state.version ?? null,
         parent: state.parent ?? null,
         children: Array.isArray(state.children) ? state.children : [],
@@ -80,6 +82,8 @@ export async function getStatus({ configDir, projectDir = process.cwd() } = {}) 
         activePlanState = {
           phase: s.phase ?? "desconhecida",
           mode: s.mode === "simple" ? "simple" : "complete",
+          autoContinue: s.auto_continue === true,
+          stop: s.stop ?? null,
           currentTask: s.current_task ?? null,
           tasksDone: Array.isArray(s.tasks_done) ? s.tasks_done.length : 0,
           tasksPending: Array.isArray(s.tasks_pending) ? s.tasks_pending.length : 0,
@@ -148,6 +152,21 @@ export async function status(opts) {
     return `Projeto: ${parts.join("; ")}`;
   })();
   lines.push(planLine);
+  if (data.projectState && data.projectState !== "erro de leitura") {
+    const parts = [`auto-continue: ${data.projectState.autoContinue ? "on" : "off"}`];
+    if (data.activePlanState && data.activePlanState !== "erro de leitura") {
+      parts.push(`plano ativo: ${data.activePlanState.autoContinue ? "on" : "off"}`);
+    }
+    parts.push(`máx. correções: ${data.projectState.maxFixAttempts}`);
+    lines.push(
+      `Autonomia: ${parts.join(" · ")} — muda com 'npx loop-development set-auto-continue <on|off>'`,
+    );
+  }
+  if (data.activePlanState && data.activePlanState !== "erro de leitura" && data.activePlanState.stop) {
+    const stop = data.activePlanState.stop;
+    const task = stop.task ? ` (tarefa ${stop.task})` : "";
+    lines.push(`Paragem registada: ${stop.kind ?? "desconhecida"} — ${stop.reason ?? "sem motivo"}${task}`);
+  }
   if (data.projectState && data.projectState !== "erro de leitura") {
     lines.push(`Modo de execução default (planos novos): ${data.projectState.defaultMode} — muda com 'npx loop-development set-mode <simple|complete>'`);
   }

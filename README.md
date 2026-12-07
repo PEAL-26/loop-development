@@ -27,12 +27,12 @@ Instala em `~/.config/opencode/`:
 - `commands/` — os comandos `/loop-development`, `/loop-development-continue` e `/loop-development-status`;
 - `scripts/` — o `set-model.sh` (alternativa em bash ao subcomando `set-model`);
 - `templates/` — o esqueleto de estado persistente para novos projetos;
-- `plugins/` — os dois plugins (`session-title` e `telegram`), em formato V2 (default export);
+- `plugins/` — os três plugins (`session-title`, `telegram` e `auto-continue`), em formato V2 (default export);
 - mescla no `opencode.json` (ou `opencode.jsonc`) existente **apenas as guardas de shell**: o array `permissions` de topo com `action: "shell"` — `"*": "allow"` mais os padrões destrutivos em `"ask"` (ver *Autonomia e permissões*), com backup em `opencode.json.bak-loop-development`. É o **único** bloco que o pacote escreve no teu config global, porque **as permissões internas dos nossos agentes vivem só no frontmatter dos `.md`** (ver *Autonomia e permissões*);
 - o merge é **aditivo por identidade de regra** (`action` + `resource`). Numa regra tua com o mesmo par mas `effect` diferente, o Loop Development **não toca** — reporta um **conflito** e mantém a tua. Nunca remove nem reordena regras tuas;
 - **remove entradas stale** de agentes que o Loop Development já não instala como ficheiros (`implementer`, `verifier`, `loop-triage` em versões antigas), regras `shell` por-agente que versões antigas adicionavam, e o artefacto inválido `agents.permission` — após backup, para não reativarem permissões antigas.
 
-Repetir o comando é seguro (idempotente). **Ficheiros que tenhas editado à mão não são sobrescritos** — o installer só refresca o que consegue provar que é uma versão nossa mais antiga; para substituir mesmo o teu, usa `--force` (faz backup do que troca). O `update` é o comando que sincroniza o resto. Reinicia o OpenCode depois de instalar.
+Repetir o comando é seguro (idempotente). **Ficheiros que tenhas editado à mão não são sobrescritos** — o installer só refresca o que consegue provar que é uma versão nossa mais antiga; para substituir mesmo o teu, usa `--force` (faz backup do que troca). Se a tua edição for só a linha `model:`/`# tier:`, usa `update --keep-models`: atualiza o corpo do agente e preserva essas linhas. O `update` é o comando que sincroniza o resto. Reinicia o OpenCode depois de instalar.
 
 Diretórios de config suportados, por ordem de prioridade:
 
@@ -89,7 +89,7 @@ Depois **revisa o `AGENTS.md`** — é isto que dá ao Verifier e ao Test Writer
 |---|---|
 | `loop-development init` | Instala agentes/comandos globalmente (idempotente). |
 | `loop-development init --project [dir]` | Prepara um projeto (`.loop-development/` + `AGENTS.md`) — wizard de presets ou `--backend/--frontend/--pm`. |
-| `loop-development update` | Re-sincroniza a partir do pacote. Sem rede: garante apenas que a skill `project-rules` existe. |
+| `loop-development update` | Re-sincroniza a partir do pacote. Com `--keep-models`, atualiza os agentes editados localmente mas preserva as linhas `model:` e `# tier:`. Sem rede: garante apenas que a skill `project-rules` existe. |
 | `loop-development skills ensure` | Garante que a skill `project-rules` existe e está íntegra. Local-first: em dia, sai sem rede. |
 | `loop-development skills update` | Vai buscar a `ref` mais recente do repo da skill (com backup do que existe). |
 | `loop-development skills status` / `list` / `path` / `remove` | Estado da skill, módulos sempre aplicáveis, raiz instalada, remoção. |
@@ -98,13 +98,14 @@ Depois **revisa o `AGENTS.md`** — é isto que dá ao Verifier e ao Test Writer
 | `loop-development rules unlink [<dir>]` | Remove o bloco. O conteúdo escrito à mão é preservado. |
 | `loop-development rules status [<dir>]` | Diz se o `AGENTS.md` declara a herança da skill e se ela está instalada. |
 | `loop-development uninstall` | Remove apenas o que foi instalado pelo Loop Development (usa o manifesto). |
-| `loop-development status` | Mostra o estado da instalação e do projeto atual. |
+| `loop-development status` | Mostra o estado da instalação e do projeto atual, incluindo auto-continue, `max_fix_attempts` e `stop` do plano ativo. |
 | `loop-development doctor [--fix] [--dir <dir>]` | Diagnostica a instalação contra o OpenCode V2 (7 verificações; sai com código != 0 se algo estiver errado). |
 | `loop-development set-model <tier> <modelo>` | Troca o modelo de todos os agentes de uma camada (sintaxe compatível). |
 | `loop-development set-model --<tier> <modelo> ...` | Troca os modelos dos tiers indicados. |
 | `loop-development set-model --all <modelo>` | Troca o modelo de todos os agentes de todos os tiers. |
 | `loop-development set-model --defaults` | Restaura os modelos default de todos os tiers. |
 | `loop-development set-mode <simple\|complete>` | Define o modo de execução default do projeto (`default_mode` no `.loop-development/state.json`). Afeta apenas planos novos. |
+| `loop-development set-auto-continue <on\|off> [--active]` | Liga/desliga o auto-continue do projeto (`auto_continue`). Sem `--active`, só planos novos; com `--active`, também o plano ativo. |
 | `loop-development models` | Audita os modelos dos agentes instalados contra o catálogo models.dev. |
 | `loop-development migrate [<dir>]` | Converte um projeto do formato antigo (`.loop-development/` flat) para a estrutura por planos. |
 | `loop-development architecture check [<dir>]` | Audita `.loop-development/architecture.md` contra o contrato de conteúdo (read-only; exit 0 limpo, 1 com violações). |
@@ -122,7 +123,7 @@ Depois **revisa o `AGENTS.md`** — é isto que dá ao Verifier e ao Test Writer
 | `loop-development --list-presets` | Lista os presets de stack disponíveis. |
 | `loop-development --version` / `--help` | Versão / ajuda. |
 
-Opções comuns: `--yes` (não confirmar), `--force` (sobrescrever existentes), `--dry-run` (mostrar sem alterar), `--config-dir <dir>`. No `init --project`: `--backend <id>`, `--frontend <id>`, `--pm <npm|pnpm|yarn|bun>` (tornam o fluxo não-interativo) e `--no-link` (não correr a ligação automática main/child). No `init`/`update`: `--no-skills` (não instalar nem garantir a skill), `--skills-repo <url>` e `--skills-ref <ref>` (aplicam-se também aos `subcomandos` `skills`). No `doctor`: `--fix` (repara o que for automático) e `--dir <dir>` (diretório a usar como raiz).
+Opções comuns: `--yes` (não confirmar), `--force` (sobrescrever existentes), `--keep-models` (nos agentes, preservar `model:`/`# tier:` locais), `--dry-run` (mostrar sem alterar), `--config-dir <dir>`. No `init --project`: `--backend <id>`, `--frontend <id>`, `--pm <npm|pnpm|yarn|bun>` (tornam o fluxo não-interativo) e `--no-link` (não correr a ligação automática main/child). No `init`/`update`: `--no-skills` (não instalar nem garantir a skill), `--skills-repo <url>` e `--skills-ref <ref>` (aplicam-se também aos `subcomandos` `skills`). No `doctor`: `--fix` (repara o que for automático) e `--dir <dir>` (diretório a usar como raiz). No `set-auto-continue`: `--active` (aplicar também ao plano ativo).
 
 ## Regras da casa: a skill `project-rules`
 
@@ -207,7 +208,7 @@ Lê `.loop-development/state.json`, retoma o plano ativo (ou o plano indicado co
 4. **Paragem obrigatória:** aprovas o plano.
 5. Task Generator divide o plano em tarefas; a aprovação do plano aprova automaticamente essa decomposição.
 6. A lista de tarefas é apresentada apenas como resumo informativo. Se não houver desvios ao plano, a execução começa automaticamente.
-7. A partir daqui, o loop corre **sozinho**, tarefa a tarefa: implementa, refatora, escreve testes, corre verificações (testes/typecheck/lint/prettier/segurança/performance), corrige até tudo passar, documenta, faz commit, persiste estado, sem te voltar a interromper entre tarefas, a não ser que surja uma ambiguidade genuína fora do que foi aprovado.
+7. A partir daqui, o loop corre **sozinho**, tarefa a tarefa: implementa, refatora, escreve testes, corre verificações (testes/typecheck/lint/prettier/segurança/performance), corrige até tudo passar, documenta, faz commit, persiste estado, sem te voltar a interromper entre tarefas. Só para num bloqueio real, numa decisão de escopo, num pedido teu ou quando o limite de correções (`max_fix_attempts`, default 3) é atingido.
 8. No fim, Final Reviewer faz uma revisão global e o Loop Development reporta um resumo final. (No modo `simple` não há Final Reviewer nem passos por tarefa além de implementar e persistir estado — toda a verificação acontece no fim do plano; ver *Modos de execução*.)
 
 > **Sobre o Grill-Me:** no fluxo, o `grill-me` executado é o **agente do pacote**, invocado pelo orquestrador via a acção `subagent` (e também acessível com `@grill-me`). É independente de qualquer skill do utilizador com o mesmo nome — o agente tem acesso à tool `skill` negado, pelo que as instruções dele vêm sempre do pacote, não de skills instaladas (ex: `~/.agents/skills/grill-me/`).
@@ -245,6 +246,36 @@ npx loop-development set-mode simple --dry-run
 - `set-mode` só afeta **planos novos**; o plano ativo mantém o modo com que foi criado.
 - Para usar o modo simple num pedido pontual sem mudar o default, usa o comando `/loop-development-simples <pedido>`.
 - A única paragem obrigatória em ambos os modos é a aprovação do plano. Promover um plano `simple` a `complete` a meio só acontece com a tua aprovação explícita.
+- O auto-continue aplica-se aos dois modos; no modo `simple`, a fase `review` não existe e a conclusão passa diretamente de `verify` para `done`.
+
+## Auto-continuação
+
+O Loop Development pode retomar sozinho a sessão quando o modelo termina um
+turno sem concluir o plano. É **opt-in** e vem desligado por defeito.
+
+```bash
+npx loop-development set-auto-continue on            # planos novos
+npx loop-development set-auto-continue on --active   # inclui o plano ativo
+npx loop-development set-auto-continue off --active  # desliga ambos
+npx loop-development set-auto-continue on --dry-run  # mostra sem escrever
+```
+
+- O valor do projeto (`auto_continue` no `.loop-development/state.json`) é o
+  interruptor principal. O Intake grava um snapshot no plano; o `--active`
+  atualiza também o plano em curso.
+- O plugin `auto-continue` só retoma sessões `loop-development` cujo desfecho
+  foi `succeeded`, em fase `execute`, `verify` ou `review`, sem `stop`, sem
+  formulário/permissão pendente e com `tasks_approved_at` preenchido.
+- A retoma é feita na mesma sessão com uma mensagem sintética `RETOMA
+  AUTOMÁTICA`; o orquestrador continua sem repetir Intake, Grill-Me ou
+  aprovação.
+- Há um cooldown de 2 s e um máximo de 3 retomas sem progresso. Ao atingir o
+  limite, o plugin pede ao agente para registar um bloqueio via `state-manager`
+  e parar.
+- Interrupções (`interrupted`) e falhas (`failed`) nunca são retomadas
+  automaticamente.
+- O plugin pode ser desligado globalmente em
+  `~/.config/opencode/auto-continue.jsonc` (`enabled: false`).
 
 ## Estado persistente (por planos)
 
@@ -252,7 +283,7 @@ A memória do Loop Development vive em `.loop-development/`, separada em dois n�
 
 **Nível de projeto** (partilhado por todas as funcionalidades):
 
-- `state.json` — fino: plano ativo (`active_plan`), registo dos planos (`plans[]` com id/nome/estado) e configuração (`min_coverage`, `default_mode`).
+- `state.json` — fino: plano ativo (`active_plan`), registo dos planos (`plans[]` com id/nome/estado) e configuração (`min_coverage`, `default_mode`, `auto_continue`, `max_fix_attempts`).
 - `project-summary.md` — resumo vivo do que o projeto é e faz.
 - `architecture.md` — decisões de arquitetura validadas.
 - `changelog.md` — changelog do projeto.
@@ -260,7 +291,7 @@ A memória do Loop Development vive em `.loop-development/`, separada em dois n�
 
 **Nível de plano** — uma pasta por funcionalidade em `plans/<YYYYMMDD.HHMM-<slug>>/`:
 
-- `state.json` — fase, tarefa em curso e listas `tasks_done`/`tasks_pending` do plano.
+- `state.json` — fase (`intake`/`grill`/`plan`/`tasks`/`execute`/`verify`/`review`/`done`), `mode`, `auto_continue`, `stop`, tarefa em curso e listas `tasks_done`/`tasks_pending` do plano.
 - `spec.md` — especificação/plano aprovado da funcionalidade.
 - `decisions.md` — ADRs curtos específicos da funcionalidade.
 - `clarifications.md` — histórico persistente do Grill-Me, pesquisas direcionadas e decisões confirmadas.
@@ -281,7 +312,7 @@ Os agentes **nunca** documentam valores reais de variáveis de ambiente (chaves,
 
 ### Verificação por tarefa vs verificação final
 
-Cada tarefa corre apenas a verificação leve: testes **afetados** + typecheck + lint + prettier. O **build** e a **suite completa** (incluindo o gate de cobertura) correm uma única vez na **verificação final do plano**, antes do Final Reviewer, com loop de correção. A matriz é configurável em `.loop-development/state.json` → `verification: { per_task: [...], final: [...] }`.
+Cada tarefa corre apenas a verificação leve: testes **afetados** + typecheck + lint + prettier. O **build** e a **suite completa** (incluindo o gate de cobertura) correm uma única vez na **verificação final do plano**, antes do Final Reviewer, com loop de correção. A matriz é configurável em `.loop-development/state.json` → `verification: { per_task: [...], final: [...] }`. O loop de correção tem um máximo de `max_fix_attempts` (default 3) por gate; ao esgotar, o plano para com `stop.kind = "blocker"`.
 
 ## Modelos e camadas (tiers)
 
@@ -309,7 +340,7 @@ Os tiers omitidos numa operação com flags permanecem inalterados. `--dry-run` 
 
 ## Autonomia e permissões
 
-Dentro do ciclo de uma tarefa (implementação, testes, lint, prettier), o **shell está em `allow` por defeito em todos os agentes**: o loop não para para pedir permissão em cada comando (npm, pnpm, node, git add/commit/log, etc.). As únicas paragens manuais garantidas são a aprovação do **plano** e da **lista de tarefas**, mais os **comandos destrutivos** (lista em baixo) que pedem aprovação mesmo dentro do ciclo.
+Dentro do ciclo de uma tarefa (implementação, testes, lint, prettier), o **shell está em `allow` por defeito em todos os agentes**: o loop não para para pedir permissão em cada comando (npm, pnpm, node, git add/commit/log, etc.). A única paragem manual obrigatória é a aprovação do **plano**; a lista de tarefas é aprovada automaticamente com ele. Além disso, o loop pode parar em bloqueios reais, decisões de escopo, pedido do utilizador ou limite de correções, sempre com `stop` registado. Os **comandos destrutivos** (lista em baixo) continuam a pedir aprovação mesmo dentro do ciclo. O `state-manager` é a exceção ao shell: não corre comandos, não pergunta e só escreve em `.loop-development/`.
 
 ### Como o OpenCode V2 lê as permissões
 
@@ -426,7 +457,7 @@ O estado (último título definido por sessão) vive no **`ctx.storage` do próp
 
 ## Plugins (formato OpenCode V2)
 
-Os dois plugins (`session-title`, `telegram`) são ficheiros `.ts` locais em `~/.config/opencode/plugins/`, autoconsiderados pelo OpenCode, e ambos seguem o formato V2:
+Os três plugins (`session-title`, `telegram`, `auto-continue`) são ficheiros `.ts` locais em `~/.config/opencode/plugins/`, autoconsiderados pelo OpenCode, e todos seguem o formato V2:
 
 - **default export** com `{ id, setup }` — `export default plugin`. O V1 usava *named* exports, e o loader V2 simplesmente **não carregava** o ficheiro (o sintoma aparecia no log como `failed to load plugin` … `Missing key at ["default"]`). É esta a razão do requisito de V2;
 - `setup(ctx)` devolve a função de cleanup (o plugin aborta o `AbortController` do `ctx.event.subscribe({ signal })` ao sair);
@@ -434,7 +465,7 @@ Os dois plugins (`session-title`, `telegram`) são ficheiros `.ts` locais em `~/
 - eventos são filtrados por `ctx.location.directory` (o stream é global);
 - **sem dependências de runtime**: o único import de `@opencode/plugin` é `import type`, apagado em runtime. A pasta de config do OpenCode nunca precisa de `node_modules`.
 
-Hooks usados: `ctx.session.hook("context", …)` no session-title (o `chat.message` do V1 **não existe** em V2; o hook de contexto expõe o agente activo da sessão), `ctx.session.get`/`ctx.session.update` para o título, `ctx.permission.reply` no telegram.
+Hooks usados: `ctx.session.hook("context", …)` no session-title (o `chat.message` do V1 **não existe** em V2; o hook de contexto expõe o agente activo da sessão), `ctx.session.get`/`ctx.session.update` para o título, `ctx.permission.reply` no telegram, e `ctx.session.get`/`ctx.session.synthetic` no auto-continue. O auto-continue lê `.loop-development/state.json` e o state do plano ativo, e só intervém quando o projeto e o plano têm `auto_continue: true`, a fase é `execute`/`verify`/`review` e não há `stop`, formulário ou permissão pendente.
 
 ## Migrar de V1 para V2
 

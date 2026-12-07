@@ -10,7 +10,7 @@ import { buildAgentsMd, findPreset, presetRules } from "./presets.js";
 import { buildProjectRulesBlock, upsertRulesBlock, hasRulesBlock } from "./rules.js";
 import { displayPath } from "./skills.js";
 import { toPosix } from "./access.js";
-import { PROJECT_EDIT_AGENTS, PERMISSION_KEYS, projectGrantRules } from "./constants.js";
+import { PROJECT_EDIT_AGENTS, PROJECT_READ_GRANT_EXCLUDE, PERMISSION_KEYS, projectGrantRules } from "./constants.js";
 import { link } from "./link.js";
 
 export const PKG_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -57,6 +57,37 @@ export function resolveFileAction({ exists, force, shippedSha, installedSha, pre
   return "modified";
 }
 
+function isAgentFile(relPath) {
+  const posix = String(relPath).replace(/\\/g, "/");
+  return posix.startsWith("agents/") && posix.endsWith(".md");
+}
+
+// Refresca o conteúdo do agente embarcado mas mantém as linhas `model:` e
+// `# tier:` do ficheiro instalado. É o opt-in explícito para quem personaliza
+// modelos e não quer perder essa escolha no update.
+export function mergeAgentModel(shippedContent, installedContent) {
+  const shipped = String(shippedContent ?? "");
+  const installed = String(installedContent ?? "");
+  const installedLines = installed.split(/\r?\n/);
+  const modelLine = installedLines.find((line) => line.startsWith("model:"));
+  if (!modelLine) return null;
+
+  const eol = shipped.includes("\r\n") ? "\r\n" : "\n";
+  const hadTrailingNewline = /\r?\n$/.test(shipped);
+  const lines = shipped.replace(/\r?\n$/, "").split(/\r?\n/);
+  const modelIndex = lines.findIndex((line) => line.startsWith("model:"));
+  if (modelIndex < 0) return null;
+  lines[modelIndex] = modelLine;
+
+  const tierLine = installedLines.find((line) => line.trimStart().startsWith("# tier:"));
+  if (tierLine) {
+    const tierIndex = lines.findIndex((line) => line.trimStart().startsWith("# tier:"));
+    if (tierIndex >= 0) lines[tierIndex] = tierLine;
+  }
+
+  return lines.join(eol) + (hadTrailingNewline ? eol : "");
+}
+
 async function backupFile(file) {
   const base = `${file}.bak-loop-development`;
   const target = existsSync(base) ? `${base}.${Date.now()}` : base;
@@ -99,7 +130,7 @@ function uniqueBy(arr, fn) {
   });
 }
 
-export async function installGlobal({ configDir, force = false, dryRun = false, log = () => {} } = {}) {
+export async function installGlobal({ configDir, force = false, dryRun = false, keepModels = false, log = () => {} } = {}) {
   const dir = resolveConfigDir(configDir);
   await mkdir(dir, { recursive: true });
   const pkg = await readPackageJson();
@@ -107,7 +138,7 @@ export async function installGlobal({ configDir, force = false, dryRun = false, 
 
   const previousByPath = new Map((manifest.files ?? []).map((f) => [f.path, f]));
   const shippedEntries = new Map();
-  const results = { copied: 0, skipped: 0, refreshed: 0, modified: [] };
+  const results = { copied: 0, skipped: 0, refreshed: 0, merged: 0, modified: [] };
 
   for (const sub of DIRS_TO_COPY) {
     const srcDir = join(ASSETS_DIR, sub);
@@ -130,6 +161,28 @@ export async function installGlobal({ configDir, force = false, dryRun = false, 
       if (action === "skip") {
         results.skipped += 1;
         continue;
+      }
+      if (action === "modified" && keepModels && isAgentFile(relPath)) {
+        const installedContent = await readFile(dst, "utf8");
+        const merged = await mergeAgentModel(await readFile(src, "utf8"), installedContent);
+        if (merged != null) {
+          if (merged === installedContent) {
+            results.skipped += 1;
+            log(`já atualizado (modelo preservado): ${relPath}`);
+            continue;
+          }
+          if (dryRun) {
+            results.merged += 1;
+            log(`(dry-run) atualizar (modelo preservado): ${relPath}`);
+            continue;
+          }
+          const backup = await backupFile(dst);
+          await mkdir(dirname(dst), { recursive: true });
+          await writeFile(dst, merged, "utf8");
+          results.merged += 1;
+          log(`atualizado (modelo preservado): ${relPath} (backup em ${backup})`);
+          continue;
+        }
       }
       if (action === "modified") {
         results.modified.push(relPath);
@@ -191,11 +244,12 @@ export async function installGlobal({ configDir, force = false, dryRun = false, 
   log(`\nLoop Development instalado em ${dir}`);
   log(
     `Arquivos: ${results.copied} escritos, ${results.skipped} já actualizados` +
+      (results.merged > 0 ? `, ${results.merged} com modelo preservado` : "") +
       (results.modified.length > 0 ? `, ${results.modified.length} inalterados por edição local` : ""),
   );
   if (results.modified.length > 0) {
     log(
-      `Ficheiros editados localmente não foram sobrescritos. Para os substituir, corre 'loop-development update --force' (faz backup).`,
+      `Ficheiros editados localmente não foram sobrescritos. Para os substituir, corre 'loop-development update --force' (faz backup), ou '--keep-models' para preservar a linha model:.`,
     );
   }
   log("Reinicia o OpenCode para que os agentes e comandos fiquem disponíveis.");
@@ -206,6 +260,7 @@ export async function installGlobal({ configDir, force = false, dryRun = false, 
     copied: results.copied,
     skipped: results.skipped,
     modified: results.modified,
+    modelsPreserved: results.merged,
     merged: mergeResult.changed,
     configRemoved: mergeResult.removed,
     conflicts: mergeResult.conflicts ?? [],
@@ -408,6 +463,7 @@ async function copyFileIfNeeded(src, dst, force) {
 function buildProjectGrants(skillRoot = null) {
   const grants = { agents: {} };
   for (const name of listAgentNames()) {
+    if (PROJECT_READ_GRANT_EXCLUDE.includes(name)) continue;
     const rules = [];
     for (const action of PERMISSION_KEYS) {
       if (action === "edit" && !PROJECT_EDIT_AGENTS.includes(name)) continue;

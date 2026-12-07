@@ -46,6 +46,10 @@ Se precisares de transmitir uma informação que já vive num destes ficheiros, 
 2. Lê o resumo anterior (`summaries/index.md` aponta o mais recente) para saber o ponto de partida do delta.
 3. Escreve o resumo em `plans/<id>/summaries/<timestamp>-<fase-ou-tarefa>.md` (ex: `20260808.2246-plan.md`, `20260808.2250-task-001.md`).
 4. Atualiza `plans/<id>/summaries/index.md` (listagem cronológica; a última linha aponta o resumo mais recente).
+5. **Rotação de summaries de tarefas concluídas.** Se a invocação indicar `rotate_summary` com um caminho, apaga exatamente esse ficheiro (tem de estar dentro de `plans/<id>/summaries/`) e remove a respetiva linha do `index.md`. Se indicar apenas `completed_task`, procura um ficheiro em `summaries/` cujo nome contenha o id; se houver exatamente um, apaga-o; se houver mais do que um ou nenhum, não apagues nada e regista a pendência no `index.md`.
+   - Nunca apagues resumos de plano (`*-plan.md`, `*-tasks.md`) nem `manual-testing.md`.
+   - Não apagues o resumo que acabaste de escrever nesta invocação.
+   - No modo `simple` não há summaries nem rotação.
 
 ## Contrato de conteúdo do resumo
 
@@ -64,7 +68,8 @@ Cabeçalho de cada resumo: `data`, `fase`/`tarefa`, `anterior: <ficheiro do resu
 
 - Resumo = **delta desde o anterior**, nunca um snapshot completo.
 - Concisão > exaustão: o resumo deve permitir recomeçar, não substituir os ficheiros de estado.
-- Não alteres nada além do ficheiro de resumo e do `index.md`.
+- Não alteres nada além do ficheiro de resumo, do `index.md` e da remoção do resumo da tarefa concluída indicada para rotação.
+- A rotação é obrigatória na conclusão de cada tarefa em modo `complete`: o resumo da tarefa concluída perde o valor depois de registado no implementation-log e no `state.json`.
 - Não inventes informação: se algo não é consensual ou certo, marca como questão em aberto.
 
 ## Segredos e variáveis de ambiente

@@ -27,7 +27,7 @@ const execFileAsync = promisify(execFile);
 // onde o loader regista `failed to load plugin`.
 // ---------------------------------------------------------------------------
 
-const PLUGIN_FILES = ["plugins/session-title.ts", "plugins/telegram.ts"];
+const PLUGIN_FILES = ["plugins/session-title.ts", "plugins/telegram.ts", "plugins/auto-continue.ts"];
 
 // O V1 usava mapas `permission:` e chaves `agent:`; o V2 usa o array
 // `permissions:` e `agents:`. Detectamos as duas formas no config.

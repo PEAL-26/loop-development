@@ -48,7 +48,7 @@ instalada e sai com código != 0 se ainda for V1.
 9. Task Generator divide o trabalho em tarefas.
 10. Planner Writer documenta cada tarefa (`plans/<id>/tasks/*.md`).
 11. Compacter atualiza o contexto.
-12. A lista de tarefas é apresentada apenas informativamente e fica automaticamente aprovada pela aprovação do plano. O State Manager regista `tasks_approved_at` e `tasks_approval_source: "plan-approval"`. Divergências regressam ao Grill-Me/Planner e exigem nova aprovação do plano.
+12. A lista de tarefas é informação, não uma segunda paragem: fica automaticamente aprovada pela aprovação do plano. O State Manager regista `tasks_approved_at` e `tasks_approval_source: "plan-approval"`, muda a fase para `execute` e limpa `stop`. Divergências de escopo regressam ao Grill-Me/Planner e exigem nova aprovação do plano.
 13. Para cada tarefa (na ordem):
     - Carrega o contexto (AGENTS.md, README, architecture.md, spec e state do plano ativo, tarefa, histórico, ficheiros relevantes).
     - Audita versões e compatibilidade das dependências.
@@ -58,24 +58,24 @@ instalada e sai com código != 0 se ainda for V1.
     - Verifica (matriz por tarefa): testes afetados + typecheck, lint, prettier. Sem build e sem suite completa.
     - Auditoria de segurança.
     - Auditoria de performance.
-    - Corrige até todas as verificações passarem.
+    - Corrige até todas as verificações passarem; ao atingir `max_fix_attempts` (default 3) para o mesmo gate, regista `stop` e para.
     - Atualiza documentação (README, changelog, ADRs).
     - Commita com scope do slug do plano.
-    - Atualiza estado persistente.
-    - Compacta a sessão.
-14. Repete até não existirem tarefas pendentes.
-15. **Verificação final do plano**: o Verifier corre em modo plano (build + suite completa + cobertura mínima + typecheck + lint + prettier), com loop de correção (Implementer/Refactorer) até passar; as correções são commitadas como fix commits com o scope do plano (sem amend/rebase).
+    - Atualiza estado persistente (`complete-task`), com `next_task` e `stop` coerentes.
+    - Compacta a sessão e roda o summary da tarefa concluída.
+14. Repete até não existirem tarefas pendentes. Não para entre tarefas.
+15. **Verificação final do plano**: a fase passa a `verify`; o Verifier corre em modo plano (build + suite completa + cobertura mínima + typecheck + lint + prettier), com loop de correção (Implementer/Refactorer) até passar. As correções são commitadas como fix commits com o scope do plano (sem amend/rebase). Em `complete`, a fase passa depois a `review`; em `simple`, segue diretamente para a conclusão.
 16. Final Reviewer executa revisão global (incluindo validar o contrato de conteúdo de `architecture.md` via `loop-development architecture check` e o `secrets check`).
 17. Plano concluído: State Manager marca o plano `done` e limpa o `active_plan`.
 
-O comando `/loop-development-continue [<id>]` retoma o plano ativo (ou o id indicado, trocando o `active_plan` via State Manager) na fase onde ficou, sem repetir fases já concluídas nem re-pedir aprovações já concedidas.
+O comando `/loop-development-continue [<id>]` retoma o plano ativo (ou o id indicado, trocando o `active_plan` via State Manager) na fase onde ficou, sem repetir fases já concluídas nem re-pedir aprovações já concedidas. Lê o campo `stop`; só limpa uma paragem `user` automaticamente. Com `auto_continue: true`, o plugin do OpenCode retoma a sessão quando o modelo fica idle e ainda há trabalho.
 
 ## Estado persistente
 
 Dois níveis, em `.loop-development/`:
 
 **Nível de projeto** (partilhado por todas as funcionalidades):
-- `state.json` — fino: `version`, `active_plan`, registo `plans[]`, configuração (`min_coverage`, `verification`), e as ligações main/child (`parent` no child, `children[]` no main).
+- `state.json` — fino: `version`, `active_plan`, registo `plans[]`, configuração (`min_coverage`, `default_mode`, `auto_continue`, `max_fix_attempts`, `verification`), e as ligações main/child (`parent` no child, `children[]` no main).
 - `allowed-folders.json` — lista canónica de pastas externas autorizadas (`{ version: 1, folders: [{ path, addedAt, source }] }`).
 - `architecture.md`
 - `project-summary.md`
@@ -83,7 +83,7 @@ Dois níveis, em `.loop-development/`:
 - `risks.md`
 
 **Nível de plano** — `plans/<YYYYMMDD.HHMM-<slug>>/`, uma pasta por funcionalidade:
-- `state.json` — fase, `current_task`, `tasks_done`/`tasks_pending`.
+- `state.json` — fase (`intake`/`grill`/`plan`/`tasks`/`execute`/`verify`/`review`/`done`), `mode`, `auto_continue`, `stop`, `current_task`, `tasks_done`/`tasks_pending`.
 - `spec.md` — especificação/plano macro aprovado.
 - `decisions.md` — ADRs da funcionalidade.
 - `clarifications.md` — histórico persistente do Grill-Me, pesquisas direcionadas e decisões confirmadas.
@@ -94,6 +94,29 @@ Dois níveis, em `.loop-development/`:
 - `manual-testing.md` — guia de teste manual acumulativo, atualizado pelo Test Writer a cada tarefa concluída (M007).
 
 O formato antigo (flat: `roadmap.md`, `tickets/`, etc.) é convertido por `npx loop-development migrate` para `plans/<timestamp>-projeto-inicial/`.
+
+## Auto-continuação
+
+O auto-continue é opt-in por projeto e por plano. O projeto guarda o interruptor
+principal (`auto_continue`, default `false`) e o Intake grava um snapshot no
+plano. `npx loop-development set-auto-continue <on|off> [--active]` altera o
+projeto e, com `--active`, também o plano ativo.
+
+O plugin `auto-continue` retoma a sessão na mesma conversa através de
+`ctx.session.synthetic` quando:
+
+- o projeto e o plano têm `auto_continue: true`;
+- a fase é `execute`, `verify` ou `review`;
+- `stop` é `null` e `tasks_approved_at` está preenchido;
+- o desfecho da sessão é `succeeded`;
+- não há formulário nem permissão pendente.
+
+A mensagem sintética começa por `RETOMA AUTOMÁTICA`; o orquestrador reconhece o
+marcador e continua a fase sem repetir Intake, Grill-Me, aprovação ou geração
+de tarefas. O plugin tem um cooldown (`cooldownMs`, default 2000 ms) e um
+máximo de retomas sem progresso (`maxNoProgress`, default 3); ao atingir o
+limite, pede ao agente para registar `stop` e terminar. Sessões `interrupted` ou
+`failed` nunca são retomadas.
 
 ## Acesso a pastas externas e ligação main/child
 
@@ -165,7 +188,7 @@ O opencode deixa as sessões com "Nova sessão" quando o titling nativo falha (s
 
 **Merge estritamente aditivo** (`mergeManaged`): a identidade de uma regra é `action`+`resource` (o `effect` não entra). Se a regra já existir com o mesmo `effect`, nada muda; com `effect` diferente, é um **conflito reportado** — a do utilizador é mantida. Nunca se remove nem reordena uma regra do utilizador: sobrescrever exigiria removê-la e reinseri-la, o que alteraria a ordem relativa face às restantes.
 
-**Grants de projeto.** `installProject` escreve em `agents.<id>.permissions` de todos os agentes: `read`/`glob` em `"*": "allow"` (mais `edit` para implementer, test-writer, refactorer e documentation-writer), com as excepções `*.env` e `*.env.*` em `ask` e `*.env.example` em `allow` logo a seguir.
+**Grants de projeto.** `installProject` escreve em `agents.<id>.permissions` de todos os agentes: `read`/`glob` em `"*": "allow"` (mais `edit` para implementer, test-writer, refactorer e documentation-writer), com as excepções `*.env` e `*.env.*` em `ask` e `*.env.example` em `allow` logo a seguir. O `state-manager` é a exceção: não recebe os grants broad de `read`/`glob`; o frontmatter dele limita a leitura/escrita a `.loop-development/**` e nega `shell`, `question`, `subagent`, `skill` e `webfetch`.
 
 **Frontmatter dos agentes.** `permission:`→`permissions:` (array), `task`→`subagent`, `write`/`patch`→`edit`, bloco `tools:` removido do `loop-development.md` (obsoleto — a regra `{ edit, "*", deny }` já cobre), `temperature:`→`request.body.temperature`.
 
@@ -177,7 +200,7 @@ O opencode deixa as sessões com "Nova sessão" quando o titling nativo falha (s
 
 ## Plugins
 
-Os dois plugins (`session-title`, `telegram`) seguem o formato V2:
+Os três plugins (`session-title`, `telegram`, `auto-continue`) seguem o formato V2:
 
 - **default export** `{ id, setup }` — o loader V2 rejeita named exports (o sintoma no log é `failed to load plugin` … `Missing key at ["default"]`, que era exatamente o que impedia os plugins V1 de carregarem);
 - `setup(ctx)` devolve a função de cleanup, que aborta o `AbortController` de `ctx.event.subscribe({ signal })`;
@@ -186,6 +209,8 @@ Os dois plugins (`session-title`, `telegram`) seguem o formato V2:
 - **sem dependências de runtime**: o único import de `@opencode/plugin` é `import type`, apagado em runtime — a pasta de config do OpenCode nunca precisa de `node_modules`.
 
 **Telegram.** Continua server plugin, mas **só permissões**. As permissões V2 são session-scoped: a notificação vem de `permission.v2.asked` (com fallback para o `permission.asked` legado), a resposta usa `ctx.permission.reply({ sessionID, requestID, decision })` — o campo é `decision`, **não** `reply` — e a reconciliação no arranque itera as sessões conhecidas em `telegram-state.json` (`knownSessions`), já que `ctx.session` não expõe `list()`. As **perguntas** (`question`) não são respondíveis: o V2 não expõe um domínio question/form a plugins de servidor (só a API de CLI/TUI tem `session.form.reply`), logo chegam como **notificação sem botões**, com instrução de abrir o TUI. O estado continua em `telegram-state.json`.
+
+**Auto-continue.** Plugin server-side que retoma a sessão quando ela fica idle com um plano aprovado. Lê `.loop-development/state.json` e o state do plano; só age se o projeto e o plano tiverem `auto_continue: true`, a fase for `execute`/`verify`/`review`, `stop` for `null`, `tasks_approved_at` estiver preenchido, o desfecho da sessão for `succeeded` e não houver form/permissão pendente. A retoma usa `ctx.session.synthetic` com uma mensagem `RETOMA AUTOMÁTICA`; há cooldown e um máximo de retomas sem progresso antes de pedir ao agente para registar `stop` e terminar. Config global em `~/.config/opencode/auto-continue.jsonc` (`enabled`, `agents`, `cooldownMs`, `maxNoProgress`, `debug`).
 
 ## Diagnóstico: `loop-development doctor`
 
@@ -235,7 +260,7 @@ Obrigatoriamente:
 - Sessão compactada.
 - Commit criado.
 
-A **verificação final do plano** (build + suite completa + cobertura mínima) é critério do plano, não de cada tarefa.
+A **verificação final do plano** (build + suite completa + cobertura mínima) é critério do plano, não de cada tarefa. O loop de correção tem um máximo de `max_fix_attempts` (default 3) por gate; ao esgotar, o plano para com `stop.kind = "blocker"`.
 
 ## Responsabilidades dos subagents
 
@@ -305,15 +330,17 @@ A **verificação final do plano** (build + suite completa + cobertura mínima) 
 - Regra: nunca duplicar decisões — referencia `decisions.md`/`clarifications.md`
 
 ### State Manager
-- Atualiza progresso (projeto + plano ativo)
-- Guarda estado
+- Executor determinístico do estado (projeto + plano ativo)
+- Ações explícitas: `approve-tasks`, `complete-task`, `set-phase`, `set-stop`, `clear-stop`, `conclude-plan`, `set-active-plan`, `record-risk`
+- Nunca pergunta, nunca corre shell; lê/escreve apenas `.loop-development/`
 - Mantém o implementation-log (evento + referências, sem repetir decisões/fases/verificação)
-- Rotação de summaries de tarefas concluídas
+- Regista `stop` e `next_task`; não apaga summaries (rotação é do Compacter)
 
 ### Compacter
 - Resume contexto para reduzir consumo de tokens
 - Resumo = delta desde o anterior, com referências aos canónicos (anti-redundância)
 - Atualiza `summaries/index.md`
+- Faz a rotação: apaga o summary da tarefa concluída e atualiza o índice
 
 ### Final Reviewer
 - Revisão final completa
@@ -359,7 +386,7 @@ Se um preset pedir um módulo que a skill publicada já não tem, esse módulo �
 ## CLI
 
 - `npx loop-development init [--project]` — instalação global e/ou preparação do projeto.
-- `npx loop-development update` — re-sincronização idempotente.
+- `npx loop-development update [--force] [--keep-models]` — re-sincronização idempotente; `--keep-models` preserva `model:`/`# tier:` dos agentes editados localmente.
 - `npx loop-development uninstall` — remoção limpa.
 - `npx loop-development status` — estado da instalação + planos/tarefas.
 - `npx loop-development doctor [--fix] [--dir <dir>]` — diagnostica a instalação contra o OpenCode V2 (7 verificações; sai com código != 0 se algo estiver errado; `--fix` repara o automático).
@@ -372,6 +399,7 @@ Se um preset pedir um módulo que a skill publicada já não tem, esse módulo �
 - `npx loop-development rules status [<dir>]` — estado da herança declarada e da skill instalada.
 - `npx loop-development models` — audita os modelos dos agentes instalados contra o catálogo models.dev.
 - `npx loop-development set-mode <simple|complete>` — define o modo default do projeto (`default_mode`), afeta apenas planos novos.
+- `npx loop-development set-auto-continue <on|off> [--active]` — define `auto_continue` no projeto; com `--active`, também no plano ativo.
 - `npx loop-development migrate [<dir>]` — converte formato antigo para a estrutura por planos.
 - `npx loop-development architecture check [<dir>]` — audita `architecture.md` contra o contrato de conteúdo (read-only; exit code 0 limpo, 1 com violações).
 - `npx loop-development secrets check [<dir>] [--history]` — audita valores sensíveis de variáveis de ambiente em ficheiros versionados e no histórico git (read-only; exit code 0 limpo, 1 com achados de alta confiança).
@@ -390,9 +418,10 @@ Se um preset pedir um módulo que a skill publicada já não tem, esse módulo �
 
 - Planeamento antes da implementação.
 - Um plano por funcionalidade; um plano ativo de cada vez.
+- Autonomia total depois da aprovação do plano; só há paragem em bloqueio real, decisão de escopo, pedido do utilizador ou limite de correções.
 - Uma tarefa de cada vez.
-- Estado persistente em dois níveis (projeto + plano).
+- Estado persistente em dois níveis (projeto + plano), com `stop` explícito.
 - Evidências objetivas para concluir tarefas.
 - Contexto mínimo carregado automaticamente.
-- Correção iterativa até todas as verificações passarem.
+- Correção iterativa até todas as verificações passarem, com `max_fix_attempts`.
 - Loop contínuo até 100% do plano concluído.

@@ -3,6 +3,8 @@
   "active_plan": null,
   "plans": [],
   "default_mode": "complete",
+  "auto_continue": false,
+  "max_fix_attempts": 3,
   "min_coverage": 80,
   "created_at": "",
   "last_updated": ""
