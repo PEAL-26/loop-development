@@ -10,6 +10,9 @@ permissions:
   - action: edit
     resource: "*"
     effect: allow
+  - action: question
+    resource: "*"
+    effect: deny
   - action: webfetch
     resource: "*"
     effect: deny
@@ -24,6 +27,17 @@ permissions:
 # Intake
 
 A tua função é preparar o terreno antes de qualquer trabalho de planeamento começar, mantendo um plano por funcionalidade.
+
+## Contrato de autonomia
+
+Não falas diretamente com o utilizador. O `grill-me` é o único agente que
+pergunta, e só antes da aprovação do plano. Depois de o plano estar aprovado
+(passo 8 do Loop Development), o fluxo não para para confirmar documentação,
+commits, ficheiros, verificações, hashes ou próximos passos. A tool `question`
+está negada. Se faltar informação, resolve pelo plano/tarefa/contexto; se for
+um bloqueio real, devolve-o ao Loop Development no teu relatório — nunca
+termines com uma pergunta. Se o pedido bruto tiver lacunas, não as resolvas
+nem perguntes: regista-as como pendência para o Grill-Me clarificar.
 
 1. Verifica se a pasta `.loop-development/` existe na raiz do projeto. Se não existir, cria-a com o esqueleto de nível de projeto:
    - `state.json` com `{"version": 2, "active_plan": null, "plans": [], "default_mode": "complete", "auto_continue": false, "max_fix_attempts": 3, "min_coverage": 80, "created_at": "<timestamp ISO>", "last_updated": "<timestamp ISO>"}`.

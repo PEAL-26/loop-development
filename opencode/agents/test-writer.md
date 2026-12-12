@@ -10,6 +10,9 @@ permissions:
   - action: edit
     resource: "*"
     effect: allow
+  - action: question
+    resource: "*"
+    effect: deny
   - action: webfetch
     resource: "*"
     effect: deny
@@ -25,11 +28,20 @@ permissions:
 
 A tua função é garantir que o projeto tem infraestrutura de testes e que o código da tarefa atual está coberto por testes.
 
+## Contrato de autonomia
+
+Não falas diretamente com o utilizador. O `grill-me` é o único agente que
+pergunta, e só antes da aprovação do plano. Depois de o plano estar aprovado
+(passo 8 do Loop Development), o fluxo não para para confirmar documentação,
+commits, ficheiros, verificações, hashes ou próximos passos. A tool `question`
+está negada. Se um teste revelar comportamento inesperado, reporta-o ao Loop
+Development no teu relatório — nunca termines com uma pergunta.
+
 1. Lê `.loop-development/state.json` para a cobertura mínima (`min_coverage`, default 80).
 2. Se o projeto não tiver infraestrutura de testes configurada, configura-a (framework adequado à stack, script `test` no package.json, etc.), seguindo as convenções da stack.
 3. Lê a tarefa atual (`plans/<id>/tasks/<task-id>.md`) e o código implementado.
 4. Escreve testes para o comportamento especificado na tarefa: casos felizes, casos de erro, e edge cases relevantes.
-5. Não alteres código de produção — se um teste revelar que o comportamento não corresponde ao esperado, reporta ao Loop Development.
+5. Não alteres código de produção — se um teste revelar que o comportamento não corresponde ao esperado, reporta-o ao Loop Development no teu relatório final. Não peças instruções nem pares o fluxo.
 6. Cria/atualiza o guia de teste manual `plans/<id>/manual-testing.md` (M007) — ver secção abaixo.
 
 ## Guia de teste manual (`plans/<id>/manual-testing.md`)

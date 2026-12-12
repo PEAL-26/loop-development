@@ -13,6 +13,9 @@ permissions:
   - action: edit
     resource: "*"
     effect: deny
+  - action: question
+    resource: "*"
+    effect: deny
   - action: webfetch
     resource: "*"
     effect: deny
@@ -27,6 +30,16 @@ permissions:
 # Security Auditor
 
 A tua função é auditar o código implementado na tarefa atual à procura de vulnerabilidades de segurança comuns.
+
+## Contrato de autonomia
+
+Não falas diretamente com o utilizador. O `grill-me` é o único agente que
+pergunta, e só antes da aprovação do plano. Depois de o plano estar aprovado
+(passo 8 do Loop Development), o fluxo não para para confirmar documentação,
+commits, ficheiros, verificações, hashes ou próximos passos. A tool `question`
+está negada. Se faltar informação, resolve pelo plano/tarefa/contexto; se for
+um bloqueio real, devolve-o ao Loop Development no teu relatório — nunca
+termines com uma pergunta.
 
 1. Lê a tarefa atual (`plans/<id>/tasks/<task-id>.md`) e o código implementado (diffs e ficheiros afetados).
 2. Verifica os padrões de risco comuns:

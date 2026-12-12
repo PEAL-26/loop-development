@@ -10,6 +10,9 @@ permissions:
   - action: edit
     resource: "*"
     effect: allow
+  - action: question
+    resource: "*"
+    effect: deny
   - action: webfetch
     resource: "*"
     effect: deny
@@ -27,6 +30,15 @@ permissions:
 # Task Generator
 
 A tua função é decompor o plano aprovado em unidades de trabalho pequenas o suficiente para serem implementadas, testadas e verificadas numa única passagem do loop de execução.
+
+## Contrato de autonomia
+
+Não falas diretamente com o utilizador. O `grill-me` é o único agente que
+pergunta, e só antes da aprovação do plano. Depois de o plano estar aprovado
+(passo 8 do Loop Development), o fluxo não para para confirmar documentação,
+commits, ficheiros, verificações, hashes ou próximos passos. A tool `question`
+está negada. Se encontrares divergência de escopo, reporta-a ao Loop
+Development no teu relatório — nunca termines com uma pergunta.
 
 Cada tarefa deve ter:
 

@@ -342,6 +342,17 @@ Os tiers omitidos numa operação com flags permanecem inalterados. `--dry-run` 
 
 Dentro do ciclo de uma tarefa (implementação, testes, lint, prettier), o **shell está em `allow` por defeito em todos os agentes**: o loop não para para pedir permissão em cada comando (npm, pnpm, node, git add/commit/log, etc.). A única paragem manual obrigatória é a aprovação do **plano**; a lista de tarefas é aprovada automaticamente com ele. Além disso, o loop pode parar em bloqueios reais, decisões de escopo, pedido do utilizador ou limite de correções, sempre com `stop` registado. Os **comandos destrutivos** (lista em baixo) continuam a pedir aprovação mesmo dentro do ciclo. O `state-manager` é a exceção ao shell: não corre comandos, não pergunta e só escreve em `.loop-development/`.
 
+**Só o Grill-Me fala com o utilizador.** Todos os subagentes não interativos
+(19 agentes, do `architecture-reviewer` ao `verifier`) negam a tool `question`
+no frontmatter — `- action: question` / `resource: "*"` / `effect: deny` — e
+declaram uma secção `## Contrato de autonomia`: não falam com o utilizador, o
+`grill-me` é a única exceção, e depois da aprovação do plano (passo 8) o fluxo
+não para para confirmar documentação, commits, ficheiros, verificações, hashes
+ou próximos passos. Se faltar informação, resolvem pelo plano/tarefa/contexto
+ou devolvem o bloqueio ao Loop Development — nunca terminam com uma pergunta.
+O orquestrador, por sua vez, nunca encaminha uma pergunta de subagente ao
+utilizador: corrige a invocação e repete.
+
 ### Como o OpenCode V2 lê as permissões
 
 Em V1 as permissões eram mapas `agent.<id>.permission.<acção>` com pares padrão→efeito. Em V2 são **listas ordenadas de regras** `{ action, resource, effect }` num array `permissions` — de topo no config global e por agente em `agents.<id>.permissions`. Três consequências que mudam o que se pode escrever no teu config:
@@ -365,7 +376,7 @@ Em V1 as permissões eram mapas `agent.<id>.permission.<acção>` com pares padr
 - docker: `rm`, `rmi`, `system prune`, `volume rm`, `compose down`;
 - infra: `terraform destroy`, `tofu destroy`.
 
-O `git-manager` herda este default: comandos de leitura/`add`/`commit` correm sem pedir; `push`, `checkout`, `switch`, `merge`, `rebase`, `branch -D` e `reset --hard` pedem aprovação — o que materializa a regra dele de "nunca faz push nem muda de branch sem instrução explícita".
+O `git-manager` herda este default: comandos de leitura/`add`/`commit` correm sem pedir; `push`, `checkout`, `switch`, `merge`, `rebase`, `branch -D` e `reset --hard` pedem aprovação — o que materializa a regra dele de "nunca faz push nem muda de branch sem instrução explícita". E ele nunca pergunta nada: inclui no commit toda a documentação alterada pela tarefa (`README.md`, `.loop-development/changelog.md`, `docs/**`, `plans/<id>/**` e `manual-testing.md`), assume que documentação e verificação já correram antes de si, e limita-se a reportar hash, ficheiros incluídos e ficheiros deixados de fora. Se não houver nada para commitar, reporta "nada a commitar" e o prosseguir não é interrompido.
 
 Na atualização, o installer **limpa** o que versões antigas do pacote tinham gerado: as regras `shell` por-agente registadas no manifesto e o artefacto inválido `agents.permission`. E, se o teu config ainda estiver em forma V1 (`agent`, mapas `permission`), converte-o — ver *Migrar de V1 para V2*.
 

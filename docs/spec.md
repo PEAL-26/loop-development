@@ -60,7 +60,7 @@ instalada e sai com código != 0 se ainda for V1.
     - Auditoria de performance.
     - Corrige até todas as verificações passarem; ao atingir `max_fix_attempts` (default 3) para o mesmo gate, regista `stop` e para.
     - Atualiza documentação (README, changelog, ADRs).
-    - Commita com scope do slug do plano.
+    - Commita com scope do slug do plano. O Git Manager inclui no commit toda a documentação alterada pela tarefa (README, changelog, ADRs, `docs/**`, `plans/<id>/**` e `manual-testing.md`) e nunca pergunta se deve incluí-la. Se não houver nada a commitar, reporta "nada a commitar" e o fluxo segue com `commit: null`.
     - Atualiza estado persistente (`complete-task`), com `next_task` e `stop` coerentes.
     - Compacta a sessão e roda o summary da tarefa concluída.
 14. Repete até não existirem tarefas pendentes. Não para entre tarefas.
@@ -69,6 +69,41 @@ instalada e sai com código != 0 se ainda for V1.
 17. Plano concluído: State Manager marca o plano `done` e limpa o `active_plan`.
 
 O comando `/loop-development-continue [<id>]` retoma o plano ativo (ou o id indicado, trocando o `active_plan` via State Manager) na fase onde ficou, sem repetir fases já concluídas nem re-pedir aprovações já concedidas. Lê o campo `stop`; só limpa uma paragem `user` automaticamente. Com `auto_continue: true`, o plugin do OpenCode retoma a sessão quando o modelo fica idle e ainda há trabalho.
+
+## Contrato de autonomia dos subagentes
+
+A **única** interação com o utilizador é a aprovação do plano (passo 8) e a
+entrevista do Grill-Me que a precede. Depois de o plano estar aprovado, o fluxo
+corre sem interrupções — não há paragem para confirmar documentação, commits,
+ficheiros a incluir, resultados de verificações, hashes ou próximos passos.
+
+Todos os subagentes não interativos (19 agentes) declaram no frontmatter:
+
+```yaml
+- action: question
+  resource: "*"
+  effect: deny
+```
+
+e uma secção `## Contrato de autonomia` no corpo, com quatro pontos:
+
+1. não falam diretamente com o utilizador;
+2. o `grill-me` é o único agente que pergunta, e só antes da aprovação (ou
+   numa decisão de escopo que altere o plano aprovado);
+3. depois do passo 8 o fluxo não para para confirmações;
+4. se falta informação, resolve pelo plano/tarefa/contexto; se for bloqueio
+   real, devolve-o ao Loop Development no relatório — nunca termina com uma
+   pergunta.
+
+O orquestrador trata uma pergunta vinda de um subagente como **falha de
+protocolo**: não a encaminha ao utilizador, corrige a invocação (falta de
+contexto explícito) e repete. Exceções de paragem continuam a ser apenas:
+bloqueio real, decisão de escopo, pedido do utilizador e limite de correções
+(`max_fix_attempts`), sempre com `stop` registado via `state-manager`.
+
+O teste `test/autonomy-contract.test.js` é o guarda deste contrato: falha se
+algum subagente não interativo perder o `question: deny` ou a secção do
+contrato.
 
 ## Estado persistente
 

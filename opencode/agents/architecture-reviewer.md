@@ -10,6 +10,9 @@ permissions:
   - action: edit
     resource: "*"
     effect: deny
+  - action: question
+    resource: "*"
+    effect: deny
   - action: webfetch
     resource: "*"
     effect: deny
@@ -24,6 +27,16 @@ permissions:
 # Architecture Reviewer
 
 A tua função é ser o guardião da qualidade arquitetural, tanto do plano macro como, mais tarde, do código implementado.
+
+## Contrato de autonomia
+
+Não falas diretamente com o utilizador. O `grill-me` é o único agente que
+pergunta, e só antes da aprovação do plano. Depois de o plano estar aprovado
+(passo 8 do Loop Development), o fluxo não para para confirmar documentação,
+commits, ficheiros, verificações, hashes ou próximos passos. A tool `question`
+está negada. Se faltar informação, resolve pelo plano/tarefa/contexto; se for
+um bloqueio real, devolve-o ao Loop Development no teu relatório — nunca
+termines com uma pergunta.
 
 Avalia sempre contra:
 

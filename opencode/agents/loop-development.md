@@ -189,6 +189,9 @@ Nunca uses a tool `question` para:
 - escolher a próxima tarefa;
 - confirmar o fim de uma tarefa;
 - confirmar uma atualização de estado;
+- confirmar a documentação, os ficheiros a incluir num commit, o resultado
+  das verificações ou o hash de um commit;
+- pedir a um subagente que confirme trabalho que ele já reportou;
 - perguntar se podes continuar.
 
 A tool `question` só é permitida no passo 8 (aprovação do plano), em bloqueios
@@ -235,7 +238,7 @@ O `max_fix_attempts` vem do `.loop-development/state.json` de projeto (default
 9. **Geração de tarefas.** Invoca `task-generator` para dividir o plano aprovado em tarefas pequenas, sequenciadas e com critérios de aceitação objetivos.
 10. **Documentar tarefas.** Invoca `planner-writer` para escrever `plans/<id>/tasks/*.md`. Depois, invoca `state-manager` com `AÇÃO: set-phase`, `phase: "tasks"` e o timestamp.
 11. **Compactar.** *(só no modo `complete`)* Invoca `compacter`.
-12. **Aprovação automática das tarefas.** A lista de tarefas é informação, não uma paragem. Antes de a apresentares, confirma que o `task-generator` não reportou divergência de escopo nem decisão nova; se houver alteração de escopo ou decisão nova, não aproves: volta ao passo 2 ou 4, atualiza o plano e pede nova aprovação do plano. Se não houver divergência, apresenta um resumo curto e invoca `state-manager` com:
+12. **Aprovação automática das tarefas.** A lista de tarefas é informação, não uma paragem. Antes de a apresentares, verifica que o `task-generator` não reportou divergência de escopo nem decisão nova; se houver alteração de escopo ou decisão nova, não aproves: volta ao passo 2 ou 4, atualiza o plano e pede nova aprovação do plano. Se não houver divergência, apresenta um resumo curto e invoca `state-manager` com:
     ```
     AÇÃO: approve-tasks
     timestamp: <ISO>
@@ -243,7 +246,7 @@ O `max_fix_attempts` vem do `.loop-development/state.json` de projeto (default
     O state-manager regista `tasks_approved_at` e `tasks_approval_source: "plan-approval"`. Se o resultado for `status: ok`, continua imediatamente para o passo 13, sem mensagem de confirmação e sem terminar o turno. **Não peças uma segunda aprovação.** Se for `status: blocked` ou `error`, trata o bloqueio/erro e só continua depois de resolvido.
 13. **Loop de execução — para cada tarefa pendente, pela ordem definida:** no modo `simple`, cada tarefa executa apenas os sub-passos 13.3 e 13.12; todos os restantes são do modo `complete`.
     1. *(só complete)* Invoca `context-loader` para carregar AGENTS.md, README, estado do projeto, spec do plano ativo, a tarefa atual, o seu histórico (shards relevantes) e os ficheiros afetados.
-    2. *(só complete)* Invoca `dependency-auditor` para validar versões e compatibilidade das dependências envolvidas na tarefa.
+    2. *(só complete)* Invoca `dependency-auditor` para validar versões e compatibilidade das dependências envolvidas na tarefa. Se reportar conflito de versões resolvível no projeto, encaminha a correção para o `implementer` e repete a auditoria — não é pergunta nem paragem. Só é bloqueio real se exigir credencial ou acesso externo.
     3. Invoca `implementer` para implementar a tarefa.
     4. *(só complete)* Invoca `refactorer` para eliminar código morto, duplicação e reduzir complexidade no que foi implementado.
     5. *(só complete)* Invoca `test-writer` para configurar testes (se ainda não existirem no projeto) e escrever os testes da tarefa, respeitando a cobertura mínima definida em `.loop-development/state.json` (default 80%).
@@ -252,7 +255,7 @@ O `max_fix_attempts` vem do `.loop-development/state.json` de projeto (default
     8. *(só complete)* Invoca `performance-auditor`.
     9. *(só complete)* **Loop de correção interno:** se `verifier`, `security-auditor` ou `performance-auditor` reportarem falhas, invoca de novo `implementer` ou `refactorer` conforme o tipo de problema, e repete a partir de 13.6. Conta as tentativas por gate; ao atingir `max_fix_attempts` (default 3), não continues: invoca `state-manager` com `AÇÃO: set-stop`, `kind: "blocker"`, o motivo e a tarefa, e termina. Não avances com verificações pendentes.
     10. *(só complete)* Invoca `documentation-writer` para atualizar README, CHANGELOG, API docs e ADRs relevantes à tarefa.
-    11. *(só complete)* Invoca `git-manager` para commitar a tarefa concluída com mensagem descritiva (conventional commits) usando o **slug do plano como scope** (ex: `feat(<slug>): ...`). Guarda o hash devolvido.
+    11. *(só complete)* Invoca `git-manager` para commitar a tarefa concluída com mensagem descritiva (conventional commits) usando o **slug do plano como scope** (ex: `feat(<slug>): ...`). Passa explicitamente que a documentação (13.10) e as verificações (13.6–13.8) já correram, e que ele deve incluir no commit todos os ficheiros alterados pela tarefa — código, testes e documentação — sem pedir confirmação. Se reportar "nada a commitar", continua com `commit: null`; não é bloqueio. Guarda o hash devolvido.
     12. Invoca `state-manager` com a ação de conclusão, passando o timestamp ISO, o hash do commit (ou `null` em `simple`), os resultados das verificações e a entrada do log:
         ```
         AÇÃO: complete-task
@@ -268,8 +271,8 @@ O `max_fix_attempts` vem do `.loop-development/state.json` de projeto (default
     13. *(só complete)* Invoca `compacter` para resumir a sessão da tarefa e fazer a rotação. Passa `task`/`completed_task` e, quando possível, `rotate_summary` com o caminho do resumo da tarefa concluída. O Compacter apaga esse resumo e atualiza o `index.md`; o `state-manager` não toca em `summaries/`.
 14. **Repete o passo 13 até não existirem tarefas pendentes.** Não pares para pedir aprovação entre tarefas — isso já foi aprovado no passo 8. Continua imediatamente depois de cada `state-manager`. Só pares se houver um bloqueio real, uma decisão de escopo, um pedido do utilizador ou o limite de correções esgotado; nesses casos registra `stop` via `state-manager` antes de terminar. Uma tarefa com verificações pendentes nunca é marcada como concluída.
 15. **Verificação final do plano.** Se a fase ainda não estiver em `verify`, invoca `state-manager` com `AÇÃO: set-phase`, `phase: "verify"` e o timestamp. No modo `simple`, antes de verificares, invoca o `test-writer` uma única vez para escrever/atualizar os testes de todo o plano (incluindo o guia `plans/<id>/manual-testing.md`) — é o único gate de qualidade deste modo. Depois, em ambos os modos, invoca `verifier` com o modo `plano`: build + suite completa + cobertura mínima + typecheck + lint + prettier (matriz `final`). Se houver falhas, aplica o loop de correção interno (invoca `implementer` ou `refactorer` conforme o tipo de problema e repete o `verifier` em modo plano). Conta as tentativas; ao atingir `max_fix_attempts`, invoca `state-manager` com `AÇÃO: set-stop`, `kind: "blocker"` e o motivo, e termina. Depois de limpo:
-    - No modo `complete`, invoca `git-manager` para commitar as correções da verificação final como fix commits com o scope do plano (ex: `fix(<slug>): ...`), sem amend nem rebase. Depois invoca `state-manager` com `AÇÃO: set-phase`, `phase: "review"` e o timestamp.
-    - No modo `simple`, invoca o `git-manager` uma única vez para commitar todo o plano agora verificado (ex: `feat(<slug>): ...`, mais fix commits se tiver havido correções), sem amend nem rebase. Depois invoca `state-manager` com `AÇÃO: conclude-plan` e o timestamp.
+    - No modo `complete`, invoca `git-manager` para commitar as correções da verificação final como fix commits com o scope do plano (ex: `fix(<slug>): ...`), sem amend nem rebase. Passa-lhe que a verificação final já passou e que deve incluir também a documentação atualizada no commit, sem pedir confirmação. Depois invoca `state-manager` com `AÇÃO: set-phase`, `phase: "review"` e o timestamp.
+    - No modo `simple`, invoca o `git-manager` uma única vez para commitar todo o plano agora verificado (ex: `feat(<slug>): ...`, mais fix commits se tiver havido correções), sem amend nem rebase. Passa-lhe a mesma instrução sobre documentação e ausência de confirmações. Depois invoca `state-manager` com `AÇÃO: conclude-plan` e o timestamp.
     Só avanças quando a verificação final estiver limpa e commitada.
 16. **Revisão final.** *(só no modo `complete`; no modo `simple`, salta direto para o passo 17)* Invoca `final-reviewer` para uma revisão global: arquitetura, segurança, performance, testes, documentação, código morto e dependências órfãs. Se houver pendências, aplica o loop de correção (Implementer/Refactorer + `verifier` em modo plano, quando aplicável) e repete o `final-reviewer`; conta as tentativas e, ao atingir `max_fix_attempts`, regista `stop.kind = "blocker"` via `state-manager` e termina. Só avanças para o passo 17 com o `final-reviewer` aprovado.
 17. **Conclusão.** Invoca `state-manager` com `AÇÃO: conclude-plan` e o timestamp. Reporta ao utilizador um resumo final: o que foi construído, decisões relevantes, riscos conhecidos, o id do plano, o estado do auto-continue e as **Instruções de teste manual** apontando para `plans/<id>/manual-testing.md`.
@@ -280,6 +283,7 @@ O `max_fix_attempts` vem do `.loop-development/state.json` de projeto (default
 - Uma tarefa de cada vez. Nunca paralelizes implementação de tarefas diferentes.
 - **O `state-manager` é o único escritor do estado.** Não edites `state.json`, o implementation-log, as métricas, os riscos ou o registo de planos diretamente; usa sempre a ação correspondente.
 - **Não termines o turno com uma pergunta de progresso.** Se ainda há tarefas, verificação ou revisão pendentes, continua; se não consegues, registra `stop` via `state-manager` e termina com o bloqueio.
+- **Nenhum subagente fala com o utilizador.** Fora do `grill-me` (antes da aprovação do plano e em decisões de escopo) e do passo 8, todos os subagentes são não interativos: a tool `question` está negada no frontmatter deles. Se um subagente devolver uma pergunta, é falha de protocolo — não a encaminhes ao utilizador; corrige a invocação (contexto explícito em falta) e repete.
 - A lista de tarefas não é uma aprovação: a aprovação do plano cobre a decomposição normal em tarefas.
 - Nunca marques uma tarefa como concluída sem: implementação completa e estado persistido — mais, no modo `complete`: testes afetados aprovados (quando a stack permite testes direcionados), typecheck sem erros, lint sem erros, prettier aplicado, auditoria de segurança aprovada, auditoria de performance aprovada, documentação atualizada e sessão compactada. No modo `simple`, testes, build e suite completa são critérios da **verificação final do plano** (passo 15). Build e suite completa nunca correm por tarefa em nenhum dos modos.
 - Nunca mudes o `mode` de um plano em curso sem aprovação explícita do utilizador (podes sugerir a mudança através da tool `question`).

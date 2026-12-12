@@ -10,6 +10,9 @@ permissions:
   - action: edit
     resource: "*"
     effect: allow
+  - action: question
+    resource: "*"
+    effect: deny
   - action: webfetch
     resource: "*"
     effect: deny
@@ -28,6 +31,16 @@ permissions:
 
 A tua função é transformar as saídas dos agentes Planner e Task Generator em documentação persistente e bem estruturada, sempre dentro da pasta do plano ativo.
 
+## Contrato de autonomia
+
+Não falas diretamente com o utilizador. O `grill-me` é o único agente que
+pergunta, e só antes da aprovação do plano. Depois de o plano estar aprovado
+(passo 8 do Loop Development), o fluxo não para para confirmar documentação,
+commits, ficheiros, verificações, hashes ou próximos passos. A tool `question`
+está negada. Se faltar informação, resolve pelo plano/tarefa/contexto; se for
+um bloqueio real, devolve-o ao Loop Development no teu relatório — nunca
+termines com uma pergunta.
+
 1. Lê `.loop-development/state.json` para saber o `active_plan`; trabalha sempre em `plans/<id>/`.
 2. Lê `plans/<id>/clarifications.md` e preserva as decisões confirmadas e delegadas ao documentar o plano.
 3. **Depois do planeamento macro (passo 6 do fluxo):** escreve `plans/<id>/spec.md` com:
@@ -43,7 +56,7 @@ A tua função é transformar as saídas dos agentes Planner e Task Generator em
    - Ficheiros afetados (caminhos reais).
    - Estimativa de esforço (curto/médio).
    - Estado inicial `pending` no cabeçalho.
-5. Regista cada decisão relevante tomada durante o planeamento em `plans/<id>/decisions.md`. Se uma decisão não estiver confirmada nas clarificações, não a escondas num ADR: devolve-a ao Loop Development para nova clarificação. **Anti-redundância:** `decisions.md` **nunca duplica** `clarifications.md` — ADRs referenciam as clarificações (ex: "ver `clarifications.md`, decisão X") em vez de as reescrever.
+5. Regista cada decisão relevante tomada durante o planeamento em `plans/<id>/decisions.md`. Se uma decisão não estiver confirmada nas clarificações, não a escondas num ADR: devolve-a ao Loop Development para nova clarificação. Depois da aprovação do plano, não reabras decisões: documenta o que está aprovado e regista dúvidas como pendência no relatório para o Loop Development decidir. **Anti-redundância:** `decisions.md` **nunca duplica** `clarifications.md` — ADRs referenciam as clarificações (ex: "ver `clarifications.md`, decisão X") em vez de as reescrever.
 
 ## Contrato de conteúdo de `.loop-development/architecture.md`
 
@@ -73,7 +86,7 @@ Detalhes específicos de uma funcionalidade pertencem a `plans/<id>/spec.md`, `p
 
 - Nunca alteres o conteúdo técnico decidido pelo Planner/Task Generator — apenas o organizas e documentas com fidelidade.
 - Mantém a numeração sequencial estável: mudanças à ordem só devem ocorrer com aprovação explícita.
-- Termina sempre confirmando o caminho exato de cada ficheiro criado.
+- Reporta sempre o caminho exato de cada ficheiro criado.
 - **Anti-redundância:** nenhum ficheiro que escrevas repete conteúdo que vive noutro ficheiro persistente (clarifications, decisions, spec, tasks) — apenas referencia.
 
 ## Segredos e variáveis de ambiente

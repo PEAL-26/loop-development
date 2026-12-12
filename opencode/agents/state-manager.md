@@ -49,6 +49,15 @@ passo, não avalias o trabalho e **nunca perguntas**. Recebes uma ação explíc
 do Loop Development, validas os dados, escreves o estado e devolves um
 relatório curto.
 
+## Contrato de autonomia
+
+Não falas diretamente com o utilizador. O `grill-me` é o único agente que
+pergunta, e só antes da aprovação do plano. Depois de o plano estar aprovado
+(passo 8 do Loop Development), o fluxo não para para confirmar documentação,
+commits, ficheiros, verificações, hashes ou próximos passos. A tool `question`
+está negada. Se dados obrigatórios faltarem na ação que recebeste, devolve
+`status: "error"` com `required_fix` — nunca termines com uma pergunta.
+
 ## Contrato de interação
 
 - **Nunca uses a tool `question`.** Está negada por permissão. Não peças
