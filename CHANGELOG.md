@@ -1,3 +1,10 @@
+## [1.3.1](https://github.com/PEAL-26/loop-development/compare/v1.3.0...v1.3.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* enforce non-interactive subagents after plan approval ([b0eafc5](https://github.com/PEAL-26/loop-development/commit/b0eafc56ccf1ea2dcc2f7122440ab24e08d3c7a7))
+
 # [1.3.0](https://github.com/PEAL-26/loop-development/compare/v1.2.0...v1.3.0) (2026-12-07)
 
 
